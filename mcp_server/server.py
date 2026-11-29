@@ -99,15 +99,19 @@ def _workspace_home_path() -> str:
 
 
 def _read_workspace_env(name: str) -> str | None:
-    env_file = os.path.join(_workspace_home_path(), ".env")
+    # The gateway spawns this process with its own AW_WORKSPACE_HOME, which
+    # need not be the workspace's (then .env is simply not there and the base
+    # URL silently degraded to loopback). Also try the workspace tree's own.
+    homes = [_workspace_home_path(), os.path.join(WORKSPACE_ROOT_HOST, ".aw-workspace")]
     prefix = f"{name}="
-    try:
-        with open(env_file, encoding="utf-8") as f:
-            for line in f:
-                if line.startswith(prefix):
-                    return line[len(prefix):].strip()
-    except OSError:
-        return None
+    for home in dict.fromkeys(homes):
+        try:
+            with open(os.path.join(home, ".env"), encoding="utf-8") as f:
+                for line in f:
+                    if line.startswith(prefix):
+                        return line[len(prefix):].strip()
+        except OSError:
+            continue
     return None
 
 
@@ -195,13 +199,27 @@ def _build_url(file_path: str, workspace: str | None) -> tuple[str, str, str]:
     else:
         container_folder = CODE_SERVER_WORKSPACE
 
-    url = f"{_base_url()}/api/apps/code-server/?folder={quote(container_folder, safe='/')}"
+    query = f"?folder={quote(container_folder, safe='/')}"
     if container_file:
         file_uri = f"vscode-remote:{container_file}"
         payload_arr = json.dumps([["openFile", file_uri]], separators=(",", ":"))
-        url += f"&payload={quote(payload_arr, safe='')}"
+        query += f"&payload={quote(payload_arr, safe='')}"
 
-    return url, container_file, container_folder
+    return f"{_base_url()}/api/apps/code-server/{query}", container_file, container_folder
+
+
+def _window_path(url: str) -> str:
+    """Path-only form of ``url`` for the shell's ``open_file`` event.
+
+    The shell loads the event URL as the ``code-server.main`` window's iframe.
+    An absolute URL baked here is only as good as this process's guess at a
+    browser-reachable host (a gateway-spawned child can fall back to
+    ``http://127.0.0.1:9030``, which no user's browser can reach), and it
+    points at the API path mount rather than the app origin the window
+    normally uses. A path-only value lets the shell resolve it against the
+    app's own origin, exactly like the manifest window's ``path``.
+    """
+    return "/" + url.split("/api/apps/code-server/", 1)[-1]
 
 
 def _tool_result(text: str, is_error: bool = False) -> dict:
@@ -371,7 +389,7 @@ def _open_file(file_path: str, workspace: str | None) -> dict:
     lines = [url]
     if container_file:
         lines.insert(0, f"Opened {container_file} in code-server:")
-    warning = _emit_open_file(url)
+    warning = _emit_open_file(_window_path(url))
     if warning:
         lines.append(f"Warning: {warning}.")
     return _tool_result("\n".join(lines))

@@ -107,8 +107,23 @@ def test_open_file_emits_manifest_event_and_keeps_url(monkeypatch):
     )
 
     assert result["isError"] is False
-    assert emitted and emitted[0].startswith("http")
-    assert emitted[0] in result["content"][0]["text"]
+    # The event carries a path-only URL (the shell resolves it against the
+    # app origin); the tool result keeps the full clickable link.
+    assert emitted and emitted[0].startswith("/?folder=")
+    assert "payload=" in emitted[0]
+    assert "/api/apps/code-server" + emitted[0] in result["content"][0]["text"]
+
+
+def test_workspace_env_is_found_via_the_workspace_tree_when_home_differs(tmp_path, monkeypatch):
+    """A gateway-spawned child with a foreign AW_WORKSPACE_HOME used to lose
+    AW_WORKSPACE_API_URL and hand back http://127.0.0.1:9030 links."""
+    (tmp_path / ".aw-workspace").mkdir()
+    (tmp_path / ".aw-workspace" / ".env").write_text("AW_WORKSPACE_API_URL=https://api.ws.example\n")
+    monkeypatch.setattr(server, "WORKSPACE_ROOT_HOST", str(tmp_path))
+    monkeypatch.setenv("AW_WORKSPACE_HOME", str(tmp_path / "elsewhere"))
+    monkeypatch.delenv("AW_WORKSPACE_API_URL", raising=False)
+    monkeypatch.delenv("AW_PUBLIC_URL", raising=False)
+    assert server._base_url() == "https://api.ws.example"
 
 
 def test_open_file_keeps_clickable_fallback_when_event_fails(monkeypatch):
