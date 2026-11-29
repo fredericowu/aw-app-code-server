@@ -39,7 +39,7 @@ import json
 import os
 import sys
 from pathlib import Path
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 from urllib.request import Request, urlopen
 
 # Path inside the code-server container where the workspace tree is
@@ -208,18 +208,26 @@ def _build_url(file_path: str, workspace: str | None) -> tuple[str, str, str]:
     return f"{_base_url()}/api/apps/code-server/{query}", container_file, container_folder
 
 
-def _window_path(url: str) -> str:
-    """Path-only form of ``url`` for the shell's ``open_file`` event.
+def _window_url(url: str) -> str:
+    """URL for the shell's ``open_file`` event (the window's iframe src).
 
-    The shell loads the event URL as the ``code-server.main`` window's iframe.
-    An absolute URL baked here is only as good as this process's guess at a
-    browser-reachable host (a gateway-spawned child can fall back to
-    ``http://127.0.0.1:9030``, which no user's browser can reach), and it
-    points at the API path mount rather than the app origin the window
-    normally uses. A path-only value lets the shell resolve it against the
-    app's own origin, exactly like the manifest window's ``path``.
+    The shell loads this as the ``code-server.main`` iframe, so it must be
+    something a browser can load on its own. The returned deep link points at
+    the API path mount (``https://api.<ws>/api/apps/code-server/...``); the
+    window normally loads the app's own origin instead
+    (``https://code-server.app.<ws>/...``), so derive that absolute URL from
+    the API host. Absolute stays compatible with shells that predate relative
+    event URLs. When the base is not an ``api.`` host (e.g. loopback), no
+    browser-reachable origin can be derived here, so send a path-only value
+    that a current shell resolves against the app origin.
     """
-    return "/" + url.split("/api/apps/code-server/", 1)[-1]
+    base, _, query_part = url.partition("/api/apps/code-server/")
+    path = "/" + query_part
+    parts = urlsplit(base)
+    if parts.hostname and parts.hostname.startswith("api.") and parts.scheme in ("http", "https"):
+        host = "code-server.app." + parts.netloc[len("api."):]
+        return f"{parts.scheme}://{host}{path}"
+    return path
 
 
 def _tool_result(text: str, is_error: bool = False) -> dict:
@@ -389,7 +397,7 @@ def _open_file(file_path: str, workspace: str | None) -> dict:
     lines = [url]
     if container_file:
         lines.insert(0, f"Opened {container_file} in code-server:")
-    warning = _emit_open_file(_window_path(url))
+    warning = _emit_open_file(_window_url(url))
     if warning:
         lines.append(f"Warning: {warning}.")
     return _tool_result("\n".join(lines))
