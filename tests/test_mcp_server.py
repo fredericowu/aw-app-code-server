@@ -107,8 +107,54 @@ def test_open_file_emits_manifest_event_and_keeps_url(monkeypatch):
     )
 
     assert result["isError"] is False
-    assert emitted and emitted[0].startswith("http")
-    assert emitted[0] in result["content"][0]["text"]
+    # The event carries a URL the iframe can load on its own; the tool result
+    # keeps the full clickable link.
+    assert emitted and "payload=" in emitted[0]
+    assert "/api/apps/code-server/" in result["content"][0]["text"]
+
+
+def test_event_url_is_the_absolute_app_origin_for_an_api_host():
+    url = "https://api.ws.example.com/api/apps/code-server/?folder=/opt/aw-workspace&payload=%5B%5D"
+    assert server._window_url(url) == "https://code-server.app.ws.example.com/?folder=/opt/aw-workspace&payload=%5B%5D"
+
+
+def test_event_url_falls_back_to_a_path_when_the_base_is_loopback():
+    url = "http://127.0.0.1:9030/api/apps/code-server/?folder=/x"
+    assert server._window_url(url) == "/?folder=/x"
+
+
+def test_emitted_event_body_carries_the_final_iframe_url(monkeypatch):
+    """Assert what actually reaches the shell (the iframe destination), not a mocked emitter."""
+    monkeypatch.setenv("AW_PUBLIC_URL", "https://api.ws.example.com")
+    sent = {}
+
+    class _Resp:
+        status = 200
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+
+    def fake_urlopen(request, timeout=0):
+        sent["body"] = json.loads(request.data)
+        return _Resp()
+
+    monkeypatch.setattr(server, "urlopen", fake_urlopen)
+    monkeypatch.setattr(server, "_app_event_credentials", lambda: ("http://x/events", "tok"))
+    server._open_file("/opt/aw-workspace/repos/aw-backend/README.md", None)
+    iframe_url = sent["body"]["data"]["url"]
+    assert iframe_url.startswith("https://code-server.app.ws.example.com/?folder=")
+    assert "payload=" in iframe_url
+
+
+def test_workspace_env_is_found_via_the_workspace_tree_when_home_differs(tmp_path, monkeypatch):
+    """A gateway-spawned child with a foreign AW_WORKSPACE_HOME used to lose
+    AW_WORKSPACE_API_URL and hand back http://127.0.0.1:9030 links."""
+    (tmp_path / ".aw-workspace").mkdir()
+    (tmp_path / ".aw-workspace" / ".env").write_text("AW_WORKSPACE_API_URL=https://api.ws.example\n")
+    monkeypatch.setattr(server, "WORKSPACE_ROOT_HOST", str(tmp_path))
+    monkeypatch.setenv("AW_WORKSPACE_HOME", str(tmp_path / "elsewhere"))
+    monkeypatch.delenv("AW_WORKSPACE_API_URL", raising=False)
+    monkeypatch.delenv("AW_PUBLIC_URL", raising=False)
+    assert server._base_url() == "https://api.ws.example"
 
 
 def test_open_file_keeps_clickable_fallback_when_event_fails(monkeypatch):

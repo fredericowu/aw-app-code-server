@@ -39,7 +39,7 @@ import json
 import os
 import sys
 from pathlib import Path
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 from urllib.request import Request, urlopen
 
 # Path inside the code-server container where the workspace tree is
@@ -99,15 +99,19 @@ def _workspace_home_path() -> str:
 
 
 def _read_workspace_env(name: str) -> str | None:
-    env_file = os.path.join(_workspace_home_path(), ".env")
+    # The gateway spawns this process with its own AW_WORKSPACE_HOME, which
+    # need not be the workspace's (then .env is simply not there and the base
+    # URL silently degraded to loopback). Also try the workspace tree's own.
+    homes = [_workspace_home_path(), os.path.join(WORKSPACE_ROOT_HOST, ".aw-workspace")]
     prefix = f"{name}="
-    try:
-        with open(env_file, encoding="utf-8") as f:
-            for line in f:
-                if line.startswith(prefix):
-                    return line[len(prefix):].strip()
-    except OSError:
-        return None
+    for home in dict.fromkeys(homes):
+        try:
+            with open(os.path.join(home, ".env"), encoding="utf-8") as f:
+                for line in f:
+                    if line.startswith(prefix):
+                        return line[len(prefix):].strip()
+        except OSError:
+            continue
     return None
 
 
@@ -195,13 +199,35 @@ def _build_url(file_path: str, workspace: str | None) -> tuple[str, str, str]:
     else:
         container_folder = CODE_SERVER_WORKSPACE
 
-    url = f"{_base_url()}/api/apps/code-server/?folder={quote(container_folder, safe='/')}"
+    query = f"?folder={quote(container_folder, safe='/')}"
     if container_file:
         file_uri = f"vscode-remote:{container_file}"
         payload_arr = json.dumps([["openFile", file_uri]], separators=(",", ":"))
-        url += f"&payload={quote(payload_arr, safe='')}"
+        query += f"&payload={quote(payload_arr, safe='')}"
 
-    return url, container_file, container_folder
+    return f"{_base_url()}/api/apps/code-server/{query}", container_file, container_folder
+
+
+def _window_url(url: str) -> str:
+    """URL for the shell's ``open_file`` event (the window's iframe src).
+
+    The shell loads this as the ``code-server.main`` iframe, so it must be
+    something a browser can load on its own. The returned deep link points at
+    the API path mount (``https://api.<ws>/api/apps/code-server/...``); the
+    window normally loads the app's own origin instead
+    (``https://code-server.app.<ws>/...``), so derive that absolute URL from
+    the API host. Absolute stays compatible with shells that predate relative
+    event URLs. When the base is not an ``api.`` host (e.g. loopback), no
+    browser-reachable origin can be derived here, so send a path-only value
+    that a current shell resolves against the app origin.
+    """
+    base, _, query_part = url.partition("/api/apps/code-server/")
+    path = "/" + query_part
+    parts = urlsplit(base)
+    if parts.hostname and parts.hostname.startswith("api.") and parts.scheme in ("http", "https"):
+        host = "code-server.app." + parts.netloc[len("api."):]
+        return f"{parts.scheme}://{host}{path}"
+    return path
 
 
 def _tool_result(text: str, is_error: bool = False) -> dict:
@@ -371,7 +397,7 @@ def _open_file(file_path: str, workspace: str | None) -> dict:
     lines = [url]
     if container_file:
         lines.insert(0, f"Opened {container_file} in code-server:")
-    warning = _emit_open_file(url)
+    warning = _emit_open_file(_window_url(url))
     if warning:
         lines.append(f"Warning: {warning}.")
     return _tool_result("\n".join(lines))
