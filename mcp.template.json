@@ -13,7 +13,7 @@
         "PYTHONUNBUFFERED": "1",
         "AW_APP_EVENT_TOKEN": "${app.event_token}",
         "AW_APP_EVENT_URL": "${app.event_url}",
-        "AW_WORKSPACE_API_URL": "${env.AW_WORKSPACE_API_URL}"
+        "AW_WORKSPACE_API_URL": "${env.AW_WORKSPACE_API_URL|env.PATH}"
       }
     }
   }

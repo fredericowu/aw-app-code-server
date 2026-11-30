@@ -82,10 +82,13 @@ def _base_url() -> str:
     override = os.environ.get("AW_PUBLIC_URL")
     if override:
         return override.rstrip("/")
-    external = os.environ.get("AW_WORKSPACE_API_URL") or _read_workspace_env(
-        "AW_WORKSPACE_API_URL"
-    )
-    if external:
+    # mcp.template.json chains ``|env.PATH`` after the API URL so the renderer
+    # never disables this upstream when the workspace has no public URL; that
+    # sentinel is not a URL, so only an http(s) value counts here.
+    external = os.environ.get("AW_WORKSPACE_API_URL")
+    if not (external or "").startswith(("http://", "https://")):
+        external = _read_workspace_env("AW_WORKSPACE_API_URL")
+    if external and external.startswith(("http://", "https://")):
         return external.rstrip("/")
     return f"http://127.0.0.1:{os.environ.get('AW_PORT', '9030')}"
 

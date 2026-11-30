@@ -227,4 +227,14 @@ def test_gateway_upstream_receives_public_workspace_url():
         (Path(__file__).parents[1] / "mcp.template.json").read_text())
 
     env = template["mcpServers"]["vscode"]["env"]
-    assert env["AW_WORKSPACE_API_URL"] == "${env.AW_WORKSPACE_API_URL}"
+    assert env["AW_WORKSPACE_API_URL"] == "${env.AW_WORKSPACE_API_URL|env.PATH}"
+
+
+def test_base_url_ignores_non_url_sentinel(monkeypatch):
+    # With no public URL the template's ``|env.PATH`` fallback is what arrives.
+    monkeypatch.delenv("AW_PUBLIC_URL", raising=False)
+    monkeypatch.setattr(server, "_read_workspace_env", lambda name: None)
+    monkeypatch.setenv("AW_WORKSPACE_API_URL", "/usr/bin:/bin")
+    assert server._base_url().startswith("http://127.0.0.1:")
+    monkeypatch.setenv("AW_WORKSPACE_API_URL", "https://api.x.example/")
+    assert server._base_url() == "https://api.x.example"
