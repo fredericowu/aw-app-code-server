@@ -87,3 +87,15 @@ every push to `master` — a failure stops the release before any version
 bump, tag, or marketplace catalog sync happens. `.github/workflows/build.yml`
 builds and pushes the container image (manual `workflow_dispatch`, or
 automatically on a release-bump push).
+
+## Remote folders (read-only)
+
+`aw-app.json` subscribes to `$AW_REMOTE_FOLDERS`, mounted read-only at
+`/workspace-remote`. Core fills it only when the host proved a shared remote
+mount root; otherwise the volume is omitted and the directory is simply absent
+(no mapped-folder fallback). No extra permission, credential or device.
+
+**Requires** an aw-workspace core that includes remote-folder publishing
+(aw-workspace PR #96, first released after v0.194.0). An older core does not
+know the `$AW_REMOTE_FOLDERS` placeholder and refuses to start the container
+("declares unknown volume source"), so update core before updating this app.

@@ -30,6 +30,11 @@
         "source": "$AW_WORKSPACE_ROOT",
         "target": "/opt/aw-workspace",
         "mode": "rw"
+      },
+      {
+        "source": "$AW_REMOTE_FOLDERS",
+        "target": "/workspace-remote",
+        "mode": "ro"
       }
     ]
   },
