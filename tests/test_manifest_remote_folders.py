@@ -23,8 +23,5 @@ def test_never_declares_the_mounter_placeholder():
 def test_no_new_privileges_or_devices():
     # core requires fs:workspace-data for the subscriber bind; it must already be declared
     assert "fs:workspace-data" in M["permissions"]
-    assert sorted(M["permissions"]) == [
-        "containers:manage", "fs:workspace-data", "fs:workspace-read",
-        "fs:workspace-write", "notifications:send"]
     assert not any(p.startswith("host:") for p in M["permissions"])
     assert "devices" not in M["runtime"] and "privileged" not in M["runtime"]

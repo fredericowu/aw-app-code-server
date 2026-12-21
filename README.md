@@ -94,3 +94,8 @@ automatically on a release-bump push).
 `/workspace-remote`. Core fills it only when the host proved a shared remote
 mount root; otherwise the volume is omitted and the directory is simply absent
 (no mapped-folder fallback). No extra permission, credential or device.
+
+**Requires** an aw-workspace core that includes remote-folder publishing
+(aw-workspace PR #96, first released after v0.194.0). An older core does not
+know the `$AW_REMOTE_FOLDERS` placeholder and refuses to start the container
+("declares unknown volume source"), so update core before updating this app.
